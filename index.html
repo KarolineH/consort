@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="de">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Mystery song</title>
+<title>Mystery Song</title>
 <style>
   :root{color-scheme:dark}
   html,body{margin:0;min-height:100%;background:#111;color:#fff;font-family:-apple-system,system-ui,sans-serif}
@@ -15,11 +15,17 @@
   #msg{margin:0;opacity:.75;font-size:14px;text-align:center;min-height:1.2em;max-width:340px}
   small,small a{opacity:.5;font-size:12px;color:#fff}
 
+  #welcome{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;max-width:340px}
+  #welcome .logo{font-size:72px}
+  #welcome h1{margin:0;font-size:26px}
+  #welcome p{margin:0;opacity:.7;font-size:14px}
+  #welcome button{width:100%}
+
   #scanner{position:relative;width:min(92vw,400px);aspect-ratio:1;border-radius:16px;overflow:hidden;background:#000}
   #video{width:100%;height:100%;object-fit:cover}
   #frame{position:absolute;inset:18%;border:3px solid #1db954;border-radius:16px;pointer-events:none}
 
-  /* Preview (embed) mode */
+  /* Vorschau-Modus (Embed) */
   #stage{position:relative;width:min(92vw,400px);height:352px}
   iframe{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:12px}
   #cover{--bar:90px;position:absolute;left:0;right:0;top:0;bottom:var(--bar);background:#111;
@@ -27,7 +33,7 @@
          font-size:64px;pointer-events:none}
   #cover.off{display:none}
 
-  /* Full-track (SDK) mode */
+  /* Volle Titel (SDK) */
   #sdkbox{width:min(92vw,400px);text-align:center;display:flex;flex-direction:column;gap:14px;align-items:center}
   #disc{font-size:96px}
   #info{font-size:20px;font-weight:600;min-height:2.6em}
@@ -39,6 +45,15 @@
 </style>
 </head>
 <body>
+  <div id="welcome" class="hidden">
+    <div class="logo">🎵</div>
+    <h1>Mystery Song</h1>
+    <p>Melde dich mit Spotify Premium an, um ganze Lieder zu hören.</p>
+    <button id="login" class="primary">Mit Spotify anmelden</button>
+    <button id="previewMode">Ohne Spotify Premium spielen</button>
+    <p>Dabei hörst du 30-Sekunden-Vorschauen.</p>
+  </div>
+
   <div id="scanner" class="hidden"><video id="video" playsinline muted></video><div id="frame"></div></div>
   <div id="stage" class="hidden"><div id="cover">🎵</div></div>
 
@@ -46,45 +61,47 @@
     <div id="disc">🎵</div>
     <div id="info"></div>
     <div class="row">
-      <button id="back10">−10s</button>
+      <button id="back10">−10 s</button>
       <button id="toggle">⏯</button>
-      <button id="fwd10">+10s</button>
+      <button id="fwd10">+10 s</button>
     </div>
     <div class="row">
-      <button id="restart">Restart</button>
-      <button id="skip30">Jump to 0:30</button>
+      <button id="restart">Von vorn</button>
+      <button id="skip30">Sprung zu 0:30</button>
     </div>
   </div>
 
-  <p id="msg">Scan a card to start</p>
+  <p id="msg"></p>
   <div class="row">
-    <button id="login" class="hidden">Log in for full tracks</button>
-    <button id="start" class="primary hidden">Start full-track player</button>
+    <button id="start" class="primary hidden">Player starten</button>
   </div>
   <div class="row">
-    <button id="scan" class="primary">Scan card</button>
-    <button id="reveal" class="hidden">Reveal</button>
+    <button id="scan" class="primary hidden">Karte scannen</button>
+    <button id="reveal" class="hidden">Aufdecken</button>
   </div>
-  <details id="manual"><summary>Paste a link instead</summary>
-    <input id="paste" placeholder="Spotify track link or ID" autocapitalize="off" autocorrect="off">
+  <details id="manual" class="hidden"><summary>Stattdessen Link einfügen</summary>
+    <input id="paste" placeholder="Spotify-Link oder ID" autocapitalize="off" autocorrect="off">
   </details>
-  <small><button id="logout" class="hidden" style="font-size:12px;padding:6px 14px">Log out</button>
-    Music from <a href="https://open.spotify.com" target="_blank" rel="noopener">Spotify</a></small>
+  <small>
+    <button id="logout" class="hidden" style="font-size:12px;padding:6px 14px">Abmelden</button>
+    <button id="home" class="hidden" style="font-size:12px;padding:6px 14px">Zur Startseite</button>
+    Musik von <a href="https://open.spotify.com" target="_blank" rel="noopener">Spotify</a>
+  </small>
 
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
-/* ---------- Config ---------- */
-const CLIENT_ID = 'b4ef589a44a64a50a308d9611d6f8084';   // public by design; no secret needed with PKCE
-// Must match a Redirect URI registered in the Spotify dashboard exactly.
+/* ---------- Konfiguration ---------- */
+const CLIENT_ID = 'b4ef589a44a64a50a308d9611d6f8084';   // öffentlich; mit PKCE ist kein Secret nötig
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state';
 
 const $ = id => document.getElementById(id);
+const show = (id, on = true) => $(id).classList.toggle('hidden', !on);
 const msg = t => $('msg').textContent = t;
 const parse = s => ((s||'').match(/track[\/:]([A-Za-z0-9]{22})/) || (s||'').match(/^([A-Za-z0-9]{22})$/) || [])[1];
 const LS = localStorage;
 
-/* ---------- Spotify auth (Authorization Code + PKCE) ---------- */
+/* ---------- Spotify-Anmeldung (Authorization Code + PKCE) ---------- */
 const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 
 async function login() {
@@ -115,7 +132,7 @@ async function tokenRequest(params) {
 
 async function getToken() {
   let t = JSON.parse(LS.getItem('tok') || 'null');
-  if (!t) throw new Error('Not logged in');
+  if (!t) throw new Error('Nicht angemeldet');
   if (Date.now() > t.exp) {
     await tokenRequest({grant_type: 'refresh_token', refresh_token: t.refresh});
     t = JSON.parse(LS.getItem('tok'));
@@ -123,20 +140,20 @@ async function getToken() {
   return t.access;
 }
 
-/* ---------- Full-track player (Web Playback SDK) ---------- */
+/* ---------- Volle Titel (Web Playback SDK) ---------- */
 let player = null, deviceId = null;
 
 function loadSdk() {
   window.onSpotifyWebPlaybackSDKReady = () => {
-    player = new Spotify.Player({name: 'Mystery song', getOAuthToken: cb => getToken().then(cb).catch(() => msg('Session expired. Log in again.')), volume: 0.8});
-    player.addListener('ready', e => { deviceId = e.device_id; $('start').classList.add('hidden'); msg('Full-track player ready. Scan a card.'); });
-    player.addListener('not_ready', () => { deviceId = null; msg('Player went offline. Tap Start again.'); $('start').classList.remove('hidden'); });
-    player.addListener('initialization_error', e => msg('This browser cannot run the player: ' + e.message));
-    player.addListener('authentication_error', e => msg('Spotify login problem: ' + e.message + '. Log out and in again.'));
-    player.addListener('account_error', e => msg('Spotify Premium is required for full tracks. ' + e.message));
-    player.addListener('playback_error', e => msg('Playback error: ' + e.message));
-    $('start').classList.remove('hidden');
-    msg('Logged in. Tap Start full-track player.');
+    player = new Spotify.Player({name: 'Mystery Song', getOAuthToken: cb => getToken().then(cb).catch(() => msg('Sitzung abgelaufen. Bitte neu anmelden.')), volume: 0.8});
+    player.addListener('ready', e => { deviceId = e.device_id; show('start', false); show('scan'); show('manual'); msg('Player bereit. Scanne eine Karte.'); });
+    player.addListener('not_ready', () => { deviceId = null; show('start'); msg('Player getrennt. Tippe auf „Player starten“.'); });
+    player.addListener('initialization_error', e => msg('Dieser Browser kann den Player nicht starten: ' + e.message));
+    player.addListener('authentication_error', e => msg('Anmeldeproblem: ' + e.message + '. Bitte ab- und wieder anmelden.'));
+    player.addListener('account_error', e => msg('Für ganze Titel wird Spotify Premium benötigt. ' + e.message));
+    player.addListener('playback_error', e => msg('Wiedergabefehler: ' + e.message));
+    show('start');
+    msg('Angemeldet. Tippe auf „Player starten“.');
   };
   const s = document.createElement('script');
   s.src = 'https://sdk.scdn.co/spotify-player.js';
@@ -145,40 +162,40 @@ function loadSdk() {
 
 function startPlayer() {
   if (!player) return;
-  player.activateElement();      // must run inside a tap for mobile audio
+  player.activateElement();      // muss direkt beim Tippen passieren (iOS)
   player.connect();
 }
 
 async function playSdk(id) {
-  $('stage').classList.add('hidden');
+  show('stage', false);
   $('stage').querySelector('iframe')?.remove();
-  $('sdkbox').classList.remove('hidden');
+  show('sdkbox');
   $('info').textContent = '';
-  $('reveal').classList.remove('hidden');
-  $('reveal').textContent = 'Reveal';
-  $('scan').textContent = 'Scan next card';
-  msg('Starting…');
+  show('reveal');
+  $('reveal').textContent = 'Aufdecken';
+  $('scan').textContent = 'Nächste Karte scannen';
+  msg('Wird gestartet …');
   try {
     const r = await fetch('https://api.spotify.com/v1/me/player/play?device_id=' + deviceId, {
       method: 'PUT',
       headers: {Authorization: 'Bearer ' + await getToken(), 'Content-Type': 'application/json'},
       body: JSON.stringify({uris: ['spotify:track:' + id]})
     });
-    if (r.status === 204) { msg('Playing'); return; }
+    if (r.status === 204) { msg('Wiedergabe läuft'); return; }
     msg({
-      401: 'Session expired. Log out and in again.',
-      403: 'Spotify refused (403). Check Premium, and that this account is the app owner or on its user list.',
-      404: 'Player device not found. Tap Start full-track player again.',
-      429: 'Spotify is rate-limiting requests. Wait a moment and rescan.'
-    }[r.status] || 'Spotify error ' + r.status);
-  } catch (e) { msg('Could not start playback: ' + e.message); }
+      401: 'Sitzung abgelaufen. Bitte ab- und wieder anmelden.',
+      403: 'Spotify hat abgelehnt (403). Premium prüfen und ob dieses Konto in der App freigegeben ist.',
+      404: 'Player nicht gefunden. Tippe erneut auf „Player starten“.',
+      429: 'Spotify bremst gerade. Kurz warten und neu scannen.'
+    }[r.status] || 'Spotify-Fehler ' + r.status);
+  } catch (e) { msg('Wiedergabe konnte nicht starten: ' + e.message); }
 }
 
 async function seekBy(ms) { const s = await player?.getCurrentState(); if (s) player.seek(Math.max(0, s.position + ms)); }
 
-/* ---------- Preview player (embed fallback) ---------- */
+/* ---------- Vorschau (Embed) ---------- */
 function playEmbed(id) {
-  $('sdkbox').classList.add('hidden');
+  show('sdkbox', false);
   $('stage').querySelector('iframe')?.remove();
   const f = document.createElement('iframe');
   f.src = 'https://open.spotify.com/embed/track/' + id + '?utm_source=generator';
@@ -186,42 +203,42 @@ function playEmbed(id) {
   f.setAttribute('allowfullscreen', '');
   $('stage').prepend(f);
   $('cover').classList.remove('off');
-  $('stage').classList.remove('hidden');
-  $('reveal').classList.remove('hidden');
-  $('reveal').textContent = 'Reveal';
-  $('scan').textContent = 'Scan next card';
-  msg('Tap play in the bar at the bottom (preview mode)');
+  show('stage');
+  show('reveal');
+  $('reveal').textContent = 'Aufdecken';
+  $('scan').textContent = 'Nächste Karte scannen';
+  msg('Tippe unten auf Play (Vorschau-Modus)');
 }
 
 const play = id => deviceId ? playSdk(id) : playEmbed(id);
 
-/* ---------- Scanning ---------- */
+/* ---------- Scannen ---------- */
 let stream = null, scanning = false;
 function stopCamera() {
   scanning = false;
   stream?.getTracks().forEach(t => t.stop());
   stream = null;
-  $('scanner').classList.add('hidden');
+  show('scanner', false);
 }
 
 async function startScan() {
-  $('stage').classList.add('hidden');
+  show('stage', false);
   $('stage').querySelector('iframe')?.remove();
-  $('sdkbox').classList.add('hidden');
-  $('reveal').classList.add('hidden');
+  show('sdkbox', false);
+  show('reveal', false);
   player?.pause().catch(() => {});
   try {
     stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: 'environment'}}});
   } catch (e) {
-    msg('Camera unavailable (' + e.name + '). Use the paste option below.');
+    msg('Kamera nicht verfügbar (' + e.name + '). Nutze die Link-Eingabe unten.');
     return;
   }
   const v = $('video');
   v.srcObject = stream;
   await v.play();
-  $('scanner').classList.remove('hidden');
-  $('scan').textContent = 'Cancel';
-  msg('Point the camera at the QR code');
+  show('scanner');
+  $('scan').textContent = 'Abbrechen';
+  msg('Richte die Kamera auf den QR-Code');
   scanning = true;
   tick();
 }
@@ -240,15 +257,15 @@ function tick() {
     if (code) {
       const id = parse(code.data);
       if (id) { stopCamera(); play(id); return; }
-      msg('Not a Spotify track code. Keep scanning.');
+      msg('Das ist kein Spotify-Titelcode. Weiter scannen.');
     }
   }
   requestAnimationFrame(tick);
 }
 
-/* ---------- UI wiring ---------- */
+/* ---------- Bedienung ---------- */
 $('scan').onclick = () => {
-  if (scanning) { stopCamera(); $('scan').textContent = 'Scan card'; msg('Scan a card to start'); }
+  if (scanning) { stopCamera(); $('scan').textContent = 'Karte scannen'; msg(''); }
   else startScan();
 };
 $('reveal').onclick = async () => {
@@ -261,40 +278,50 @@ $('reveal').onclick = async () => {
       const a = document.createElement('span');
       a.textContent = t.artists.map(x => x.name).join(', ');
       $('info').append(a);
-    } else $('info').textContent = 'Nothing playing yet';
+    } else $('info').textContent = 'Es läuft noch nichts';
     return;
   }
   const off = $('cover').classList.toggle('off');
-  $('reveal').textContent = off ? 'Hide' : 'Reveal';
+  $('reveal').textContent = off ? 'Verdecken' : 'Aufdecken';
 };
 $('paste').onchange = e => {
   const id = parse(e.target.value.trim());
-  if (id) { stopCamera(); play(id); e.target.value = ''; } else msg('Could not find a track ID.');
+  if (id) { stopCamera(); play(id); e.target.value = ''; } else msg('Keine Titel-ID gefunden.');
 };
 $('login').onclick = login;
+$('previewMode').onclick = () => { LS.setItem('mode', 'preview'); init(); };
 $('start').onclick = startPlayer;
-$('logout').onclick = () => { LS.removeItem('tok'); LS.removeItem('pkce'); location.href = REDIRECT; };
+$('logout').onclick = () => { LS.removeItem('tok'); LS.removeItem('pkce'); LS.removeItem('mode'); location.href = REDIRECT; };
+$('home').onclick = () => { LS.removeItem('mode'); location.href = REDIRECT; };
 $('back10').onclick = () => seekBy(-10000);
 $('fwd10').onclick = () => seekBy(10000);
 $('restart').onclick = () => player?.seek(0);
 $('skip30').onclick = () => player?.seek(30000);
 $('toggle').onclick = () => player?.togglePlay();
 
-/* ---------- Init ---------- */
+/* ---------- Start ---------- */
+function init() {
+  const loggedIn = !!LS.getItem('tok'), preview = LS.getItem('mode') === 'preview';
+  show('welcome', !loggedIn && !preview);
+  if (loggedIn) {
+    show('logout'); loadSdk();            // Scannen erscheint, sobald der Player bereit ist
+  } else if (preview) {
+    show('home'); show('scan'); show('manual'); msg('Vorschau-Modus. Scanne eine Karte.');
+  }
+}
+
 (async () => {
   const qs = new URLSearchParams(location.search);
-  if (qs.get('error')) msg('Spotify login was cancelled or refused: ' + qs.get('error'));
+  if (qs.get('error')) msg('Anmeldung abgebrochen oder abgelehnt.');
   if (qs.get('code')) {
     try {
       await tokenRequest({grant_type: 'authorization_code', code: qs.get('code'), redirect_uri: REDIRECT, code_verifier: LS.getItem('pkce')});
-    } catch (e) { msg('Login failed: ' + e.message); }
+    } catch (e) { msg('Anmeldung fehlgeschlagen: ' + e.message); }
     history.replaceState({}, '', REDIRECT);
   }
-  if (LS.getItem('tok')) { $('logout').classList.remove('hidden'); loadSdk(); }
-  else { $('login').classList.remove('hidden'); msg('Redirect URI to register in Spotify: ' + REDIRECT); }
-
+  init();
   const t = qs.get('t');
-  if (t && parse(t)) play(parse(t));
+  if (t && parse(t)) { show('welcome', false); show('scan'); play(parse(t)); }
 })();
 </script>
 </body>
