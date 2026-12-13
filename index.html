@@ -7,24 +7,32 @@
 <style>
   :root{color-scheme:dark}
   html,body{margin:0;min-height:100%;background:#111;color:#fff;font-family:-apple-system,system-ui,sans-serif}
-  body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:16px;box-sizing:border-box;min-height:100vh}
+  body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px;box-sizing:border-box;min-height:100vh}
   .hidden{display:none!important}
-  button{font-size:17px;padding:14px 30px;border:0;border-radius:40px;background:#333;color:#fff}
-  button.primary{background:#1db954;color:#000;font-weight:600}
-  #row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
-  #msg{margin:0;opacity:.7;font-size:14px;text-align:center;min-height:1.2em}
+  button{font-size:16px;padding:12px 22px;border:0;border-radius:40px;background:#333;color:#fff}
+  button.primary{background:#1db954;color:#000;font-weight:600;font-size:17px;padding:14px 30px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+  #msg{margin:0;opacity:.75;font-size:14px;text-align:center;min-height:1.2em;max-width:340px}
+  small,small a{opacity:.5;font-size:12px;color:#fff}
 
   #scanner{position:relative;width:min(92vw,400px);aspect-ratio:1;border-radius:16px;overflow:hidden;background:#000}
   #video{width:100%;height:100%;object-fit:cover}
   #frame{position:absolute;inset:18%;border:3px solid #1db954;border-radius:16px;pointer-events:none}
 
+  /* Preview (embed) mode */
   #stage{position:relative;width:min(92vw,400px);height:352px}
   iframe{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:12px}
-  /* Hides artwork and title; leaves the bottom play bar tappable. Adjust --bar if needed. */
   #cover{--bar:90px;position:absolute;left:0;right:0;top:0;bottom:var(--bar);background:#111;
          border-radius:12px 12px 0 0;display:flex;align-items:center;justify-content:center;
          font-size:64px;pointer-events:none}
   #cover.off{display:none}
+
+  /* Full-track (SDK) mode */
+  #sdkbox{width:min(92vw,400px);text-align:center;display:flex;flex-direction:column;gap:14px;align-items:center}
+  #disc{font-size:96px}
+  #info{font-size:20px;font-weight:600;min-height:2.6em}
+  #info span{display:block;font-size:15px;font-weight:400;opacity:.7}
+
   #manual{font-size:13px;opacity:.6}
   #manual summary{cursor:pointer;text-align:center}
   #manual input{font-size:16px;padding:10px;border-radius:8px;border:0;width:70vw;max-width:300px;margin-top:8px}
@@ -34,93 +42,260 @@
   <div id="scanner" class="hidden"><video id="video" playsinline muted></video><div id="frame"></div></div>
   <div id="stage" class="hidden"><div id="cover">🎵</div></div>
 
+  <div id="sdkbox" class="hidden">
+    <div id="disc">🎵</div>
+    <div id="info"></div>
+    <div class="row">
+      <button id="back10">−10s</button>
+      <button id="toggle">⏯</button>
+      <button id="fwd10">+10s</button>
+    </div>
+    <div class="row">
+      <button id="restart">Restart</button>
+      <button id="skip30">Jump to 0:30</button>
+    </div>
+  </div>
+
   <p id="msg">Scan a card to start</p>
-  <div id="row">
+  <div class="row">
+    <button id="login" class="hidden">Log in for full tracks</button>
+    <button id="start" class="primary hidden">Start full-track player</button>
+  </div>
+  <div class="row">
     <button id="scan" class="primary">Scan card</button>
     <button id="reveal" class="hidden">Reveal</button>
   </div>
   <details id="manual"><summary>Paste a link instead</summary>
     <input id="paste" placeholder="Spotify track link or ID" autocapitalize="off" autocorrect="off">
   </details>
+  <small><button id="logout" class="hidden" style="font-size:12px;padding:6px 14px">Log out</button>
+    Music from <a href="https://open.spotify.com" target="_blank" rel="noopener">Spotify</a></small>
 
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
-  const $ = id => document.getElementById(id);
-  const parse = s => ((s||'').match(/track[\/:]([A-Za-z0-9]{22})/) || (s||'').match(/^([A-Za-z0-9]{22})$/) || [])[1];
-  let stream = null, scanning = false;
+/* ---------- Config ---------- */
+const CLIENT_ID = 'b4ef589a44a64a50a308d9611d6f8084';   // public by design; no secret needed with PKCE
+// Must match a Redirect URI registered in the Spotify dashboard exactly.
+const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
+const SCOPES = 'streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state';
 
-  function play(id) {
-    $('stage').querySelector('iframe')?.remove();
-    const f = document.createElement('iframe');
-    f.src = 'https://open.spotify.com/embed/track/' + id + '?utm_source=generator';
-    f.allow = 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture';
-    f.setAttribute('allowfullscreen', '');
-    $('stage').prepend(f);
-    $('cover').classList.remove('off');
-    $('stage').classList.remove('hidden');
-    $('reveal').classList.remove('hidden');
-    $('reveal').textContent = 'Reveal';
-    $('scan').textContent = 'Scan next card';
-    $('msg').textContent = 'Tap play in the bar at the bottom';
+const $ = id => document.getElementById(id);
+const msg = t => $('msg').textContent = t;
+const parse = s => ((s||'').match(/track[\/:]([A-Za-z0-9]{22})/) || (s||'').match(/^([A-Za-z0-9]{22})$/) || [])[1];
+const LS = localStorage;
+
+/* ---------- Spotify auth (Authorization Code + PKCE) ---------- */
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+
+async function login() {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  LS.setItem('pkce', verifier);
+  const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  location.href = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({
+    client_id: CLIENT_ID, response_type: 'code', redirect_uri: REDIRECT, scope: SCOPES,
+    code_challenge_method: 'S256', code_challenge: challenge
+  });
+}
+
+async function tokenRequest(params) {
+  const r = await fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: new URLSearchParams({client_id: CLIENT_ID, ...params})
+  });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error_description || j.error || r.status);
+  const old = JSON.parse(LS.getItem('tok') || '{}');
+  LS.setItem('tok', JSON.stringify({
+    access: j.access_token,
+    refresh: j.refresh_token || old.refresh,
+    exp: Date.now() + j.expires_in * 1000 - 60000
+  }));
+}
+
+async function getToken() {
+  let t = JSON.parse(LS.getItem('tok') || 'null');
+  if (!t) throw new Error('Not logged in');
+  if (Date.now() > t.exp) {
+    await tokenRequest({grant_type: 'refresh_token', refresh_token: t.refresh});
+    t = JSON.parse(LS.getItem('tok'));
   }
+  return t.access;
+}
 
-  function stopCamera() {
-    scanning = false;
-    stream?.getTracks().forEach(t => t.stop());
-    stream = null;
-    $('scanner').classList.add('hidden');
-  }
+/* ---------- Full-track player (Web Playback SDK) ---------- */
+let player = null, deviceId = null;
 
-  async function startScan() {
-    if (scanning) { stopCamera(); return; }
-    $('stage').classList.add('hidden');
-    $('stage').querySelector('iframe')?.remove();   // stop any current playback
-    $('reveal').classList.add('hidden');
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});
-    } catch (e) {
-      $('msg').textContent = 'Camera unavailable (' + e.name + '). Use the paste option below.';
-      return;
-    }
-    const v = $('video');
-    v.srcObject = stream;
-    await v.play();
-    $('scanner').classList.remove('hidden');
-    $('scan').textContent = 'Cancel';
-    $('msg').textContent = 'Point the camera at the QR code';
-    scanning = true;
-    tick();
-  }
-
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d', {willReadFrequently:true});
-  function tick() {
-    if (!scanning) return;
-    const v = $('video');
-    if (v.readyState === v.HAVE_ENOUGH_DATA) {
-      const w = v.videoWidth, h = v.videoHeight, s = Math.min(1, 640 / Math.max(w, h));
-      canvas.width = w * s; canvas.height = h * s;
-      ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const code = jsQR(img.data, img.width, img.height, {inversionAttempts:'dontInvert'});
-      if (code) {
-        const id = parse(code.data);
-        if (id) { stopCamera(); play(id); return; }
-        $('msg').textContent = 'Not a Spotify track code. Keep scanning.';
-      }
-    }
-    requestAnimationFrame(tick);
-  }
-
-  $('scan').onclick = () => { if (scanning) { stopCamera(); $('scan').textContent = 'Scan card'; $('msg').textContent = 'Scan a card to start'; } else startScan(); };
-  $('reveal').onclick = () => {
-    const off = $('cover').classList.toggle('off');
-    $('reveal').textContent = off ? 'Hide' : 'Reveal';
+function loadSdk() {
+  window.onSpotifyWebPlaybackSDKReady = () => {
+    player = new Spotify.Player({name: 'Mystery song', getOAuthToken: cb => getToken().then(cb).catch(() => msg('Session expired. Log in again.')), volume: 0.8});
+    player.addListener('ready', e => { deviceId = e.device_id; $('start').classList.add('hidden'); msg('Full-track player ready. Scan a card.'); });
+    player.addListener('not_ready', () => { deviceId = null; msg('Player went offline. Tap Start again.'); $('start').classList.remove('hidden'); });
+    player.addListener('initialization_error', e => msg('This browser cannot run the player: ' + e.message));
+    player.addListener('authentication_error', e => msg('Spotify login problem: ' + e.message + '. Log out and in again.'));
+    player.addListener('account_error', e => msg('Spotify Premium is required for full tracks. ' + e.message));
+    player.addListener('playback_error', e => msg('Playback error: ' + e.message));
+    $('start').classList.remove('hidden');
+    msg('Logged in. Tap Start full-track player.');
   };
-  $('paste').onchange = e => { const id = parse(e.target.value.trim()); if (id) { stopCamera(); play(id); e.target.value = ''; } else $('msg').textContent = 'Could not find a track ID.'; };
+  const s = document.createElement('script');
+  s.src = 'https://sdk.scdn.co/spotify-player.js';
+  document.head.appendChild(s);
+}
 
-  const t = new URLSearchParams(location.search).get('t');
+function startPlayer() {
+  if (!player) return;
+  player.activateElement();      // must run inside a tap for mobile audio
+  player.connect();
+}
+
+async function playSdk(id) {
+  $('stage').classList.add('hidden');
+  $('stage').querySelector('iframe')?.remove();
+  $('sdkbox').classList.remove('hidden');
+  $('info').textContent = '';
+  $('reveal').classList.remove('hidden');
+  $('reveal').textContent = 'Reveal';
+  $('scan').textContent = 'Scan next card';
+  msg('Starting…');
+  try {
+    const r = await fetch('https://api.spotify.com/v1/me/player/play?device_id=' + deviceId, {
+      method: 'PUT',
+      headers: {Authorization: 'Bearer ' + await getToken(), 'Content-Type': 'application/json'},
+      body: JSON.stringify({uris: ['spotify:track:' + id]})
+    });
+    if (r.status === 204) { msg('Playing'); return; }
+    msg({
+      401: 'Session expired. Log out and in again.',
+      403: 'Spotify refused (403). Check Premium, and that this account is the app owner or on its user list.',
+      404: 'Player device not found. Tap Start full-track player again.',
+      429: 'Spotify is rate-limiting requests. Wait a moment and rescan.'
+    }[r.status] || 'Spotify error ' + r.status);
+  } catch (e) { msg('Could not start playback: ' + e.message); }
+}
+
+async function seekBy(ms) { const s = await player?.getCurrentState(); if (s) player.seek(Math.max(0, s.position + ms)); }
+
+/* ---------- Preview player (embed fallback) ---------- */
+function playEmbed(id) {
+  $('sdkbox').classList.add('hidden');
+  $('stage').querySelector('iframe')?.remove();
+  const f = document.createElement('iframe');
+  f.src = 'https://open.spotify.com/embed/track/' + id + '?utm_source=generator';
+  f.allow = 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture';
+  f.setAttribute('allowfullscreen', '');
+  $('stage').prepend(f);
+  $('cover').classList.remove('off');
+  $('stage').classList.remove('hidden');
+  $('reveal').classList.remove('hidden');
+  $('reveal').textContent = 'Reveal';
+  $('scan').textContent = 'Scan next card';
+  msg('Tap play in the bar at the bottom (preview mode)');
+}
+
+const play = id => deviceId ? playSdk(id) : playEmbed(id);
+
+/* ---------- Scanning ---------- */
+let stream = null, scanning = false;
+function stopCamera() {
+  scanning = false;
+  stream?.getTracks().forEach(t => t.stop());
+  stream = null;
+  $('scanner').classList.add('hidden');
+}
+
+async function startScan() {
+  $('stage').classList.add('hidden');
+  $('stage').querySelector('iframe')?.remove();
+  $('sdkbox').classList.add('hidden');
+  $('reveal').classList.add('hidden');
+  player?.pause().catch(() => {});
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: 'environment'}}});
+  } catch (e) {
+    msg('Camera unavailable (' + e.name + '). Use the paste option below.');
+    return;
+  }
+  const v = $('video');
+  v.srcObject = stream;
+  await v.play();
+  $('scanner').classList.remove('hidden');
+  $('scan').textContent = 'Cancel';
+  msg('Point the camera at the QR code');
+  scanning = true;
+  tick();
+}
+
+const canvas = document.createElement('canvas');
+const ctx = canvas.getContext('2d', {willReadFrequently: true});
+function tick() {
+  if (!scanning) return;
+  const v = $('video');
+  if (v.readyState === v.HAVE_ENOUGH_DATA) {
+    const w = v.videoWidth, h = v.videoHeight, s = Math.min(1, 640 / Math.max(w, h));
+    canvas.width = w * s; canvas.height = h * s;
+    ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const code = jsQR(img.data, img.width, img.height, {inversionAttempts: 'dontInvert'});
+    if (code) {
+      const id = parse(code.data);
+      if (id) { stopCamera(); play(id); return; }
+      msg('Not a Spotify track code. Keep scanning.');
+    }
+  }
+  requestAnimationFrame(tick);
+}
+
+/* ---------- UI wiring ---------- */
+$('scan').onclick = () => {
+  if (scanning) { stopCamera(); $('scan').textContent = 'Scan card'; msg('Scan a card to start'); }
+  else startScan();
+};
+$('reveal').onclick = async () => {
+  if (deviceId && !$('sdkbox').classList.contains('hidden')) {
+    const s = await player.getCurrentState();
+    const t = s?.track_window?.current_track;
+    $('info').innerHTML = '';
+    if (t) {
+      $('info').append(t.name);
+      const a = document.createElement('span');
+      a.textContent = t.artists.map(x => x.name).join(', ');
+      $('info').append(a);
+    } else $('info').textContent = 'Nothing playing yet';
+    return;
+  }
+  const off = $('cover').classList.toggle('off');
+  $('reveal').textContent = off ? 'Hide' : 'Reveal';
+};
+$('paste').onchange = e => {
+  const id = parse(e.target.value.trim());
+  if (id) { stopCamera(); play(id); e.target.value = ''; } else msg('Could not find a track ID.');
+};
+$('login').onclick = login;
+$('start').onclick = startPlayer;
+$('logout').onclick = () => { LS.removeItem('tok'); LS.removeItem('pkce'); location.href = REDIRECT; };
+$('back10').onclick = () => seekBy(-10000);
+$('fwd10').onclick = () => seekBy(10000);
+$('restart').onclick = () => player?.seek(0);
+$('skip30').onclick = () => player?.seek(30000);
+$('toggle').onclick = () => player?.togglePlay();
+
+/* ---------- Init ---------- */
+(async () => {
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('error')) msg('Spotify login was cancelled or refused: ' + qs.get('error'));
+  if (qs.get('code')) {
+    try {
+      await tokenRequest({grant_type: 'authorization_code', code: qs.get('code'), redirect_uri: REDIRECT, code_verifier: LS.getItem('pkce')});
+    } catch (e) { msg('Login failed: ' + e.message); }
+    history.replaceState({}, '', REDIRECT);
+  }
+  if (LS.getItem('tok')) { $('logout').classList.remove('hidden'); loadSdk(); }
+  else { $('login').classList.remove('hidden'); msg('Redirect URI to register in Spotify: ' + REDIRECT); }
+
+  const t = qs.get('t');
   if (t && parse(t)) play(parse(t));
+})();
 </script>
 </body>
 </html>
