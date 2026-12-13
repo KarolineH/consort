@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Mystery Song</title>
+<title>Consort</title>
 <style>
   :root{color-scheme:dark}
   html,body{margin:0;min-height:100%;background:#111;color:#fff;font-family:-apple-system,system-ui,sans-serif}
@@ -28,14 +28,23 @@
   /* Vorschau-Modus (Embed) */
   #stage{position:relative;width:min(92vw,400px);height:352px}
   iframe{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:12px}
-  #cover{--bar:90px;position:absolute;left:0;right:0;top:0;bottom:var(--bar);background:#111;
-         border-radius:12px 12px 0 0;display:flex;align-items:center;justify-content:center;
-         font-size:64px;pointer-events:none}
+  /* Covers the whole player except a window around the play button (bottom right).
+     Adjust --r, --b, --w, --h if the button sits elsewhere. */
+  #cover{--r:4px;--b:4px;--w:90px;--h:90px;position:absolute;inset:0;background:#111;border-radius:12px;
+         display:flex;align-items:center;justify-content:center;font-size:64px;
+         clip-path:polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,
+           calc(100% - var(--r) - var(--w)) calc(100% - var(--b) - var(--h)),
+           calc(100% - var(--r)) calc(100% - var(--b) - var(--h)),
+           calc(100% - var(--r)) calc(100% - var(--b)),
+           calc(100% - var(--r) - var(--w)) calc(100% - var(--b)),
+           calc(100% - var(--r) - var(--w)) calc(100% - var(--b) - var(--h)))}
   #cover.off{display:none}
 
   /* Volle Titel (SDK) */
   #sdkbox{width:min(92vw,400px);text-align:center;display:flex;flex-direction:column;gap:14px;align-items:center}
   #disc{font-size:96px}
+  #scrub{width:100%;display:flex;align-items:center;gap:10px;font-size:12px;opacity:.85;font-variant-numeric:tabular-nums}
+  #scrub input{flex:1;accent-color:#1db954;height:32px}
   #info{font-size:20px;font-weight:600;min-height:2.6em}
   #info span{display:block;font-size:15px;font-weight:400;opacity:.7}
 
@@ -47,7 +56,7 @@
 <body>
   <div id="welcome" class="hidden">
     <div class="logo">🎵</div>
-    <h1>Mystery Song</h1>
+    <h1>Consort</h1>
     <p>Melde dich mit Spotify Premium an, um ganze Lieder zu hören.</p>
     <button id="login" class="primary">Mit Spotify anmelden</button>
     <button id="previewMode">Ohne Spotify Premium spielen</button>
@@ -60,13 +69,10 @@
   <div id="sdkbox" class="hidden">
     <div id="disc">🎵</div>
     <div id="info"></div>
-    <div class="row">
-      <button id="back10">−10 s</button>
-      <button id="toggle">⏯</button>
-      <button id="fwd10">+10 s</button>
-    </div>
+    <div id="scrub"><span id="tcur">0:00</span><input id="bar" type="range" min="0" max="1000" value="0"><span id="tdur">0:00</span></div>
     <div class="row">
       <button id="restart">Von vorn</button>
+      <button id="toggle">⏯</button>
       <button id="skip30">Sprung zu 0:30</button>
     </div>
   </div>
@@ -145,7 +151,7 @@ let player = null, deviceId = null;
 
 function loadSdk() {
   window.onSpotifyWebPlaybackSDKReady = () => {
-    player = new Spotify.Player({name: 'Mystery Song', getOAuthToken: cb => getToken().then(cb).catch(() => msg('Sitzung abgelaufen. Bitte neu anmelden.')), volume: 0.8});
+    player = new Spotify.Player({name: 'Consort', getOAuthToken: cb => getToken().then(cb).catch(() => msg('Sitzung abgelaufen. Bitte neu anmelden.')), volume: 0.8});
     player.addListener('ready', e => { deviceId = e.device_id; show('start', false); show('scan'); show('manual'); msg('Player bereit. Scanne eine Karte.'); });
     player.addListener('not_ready', () => { deviceId = null; show('start'); msg('Player getrennt. Tippe auf „Player starten“.'); });
     player.addListener('initialization_error', e => msg('Dieser Browser kann den Player nicht starten: ' + e.message));
@@ -191,7 +197,21 @@ async function playSdk(id) {
   } catch (e) { msg('Wiedergabe konnte nicht starten: ' + e.message); }
 }
 
-async function seekBy(ms) { const s = await player?.getCurrentState(); if (s) player.seek(Math.max(0, s.position + ms)); }
+const fmt = ms => { const t = Math.floor(ms / 1000); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+let dragging = false;
+async function refreshBar() {
+  if (!player || dragging || $('sdkbox').classList.contains('hidden')) return;
+  const s = await player.getCurrentState();
+  if (!s || !s.duration) return;
+  $('bar').max = s.duration;
+  $('bar').value = s.position;
+  $('tcur').textContent = fmt(s.position);
+  $('tdur').textContent = fmt(s.duration);
+}
+setInterval(refreshBar, 500);
+$('bar').addEventListener('pointerdown', () => dragging = true);
+$('bar').addEventListener('input', e => $('tcur').textContent = fmt(+e.target.value));
+$('bar').addEventListener('change', e => { player?.seek(+e.target.value); dragging = false; });
 
 /* ---------- Vorschau (Embed) ---------- */
 function playEmbed(id) {
@@ -207,7 +227,7 @@ function playEmbed(id) {
   show('reveal');
   $('reveal').textContent = 'Aufdecken';
   $('scan').textContent = 'Nächste Karte scannen';
-  msg('Tippe unten auf Play (Vorschau-Modus)');
+  msg('Tippe unten rechts auf Play (Vorschau-Modus)');
 }
 
 const play = id => deviceId ? playSdk(id) : playEmbed(id);
@@ -293,8 +313,6 @@ $('previewMode').onclick = () => { LS.setItem('mode', 'preview'); init(); };
 $('start').onclick = startPlayer;
 $('logout').onclick = () => { LS.removeItem('tok'); LS.removeItem('pkce'); LS.removeItem('mode'); location.href = REDIRECT; };
 $('home').onclick = () => { LS.removeItem('mode'); location.href = REDIRECT; };
-$('back10').onclick = () => seekBy(-10000);
-$('fwd10').onclick = () => seekBy(10000);
 $('restart').onclick = () => player?.seek(0);
 $('skip30').onclick = () => player?.seek(30000);
 $('toggle').onclick = () => player?.togglePlay();
