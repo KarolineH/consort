@@ -290,6 +290,12 @@ $('scan').onclick = () => {
 };
 $('reveal').onclick = async () => {
   if (deviceId && !$('sdkbox').classList.contains('hidden')) {
+    if ($('reveal').textContent === 'Verdecken') {
+      $('info').textContent = '';
+      $('reveal').textContent = 'Aufdecken';
+      return;
+    }
+    $('reveal').textContent = 'Verdecken';
     const s = await player.getCurrentState();
     const t = s?.track_window?.current_track;
     $('info').innerHTML = '';
