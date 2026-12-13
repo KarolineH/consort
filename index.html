@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mystery song</title>
+<style>
+  :root{color-scheme:dark}
+  html,body{margin:0;min-height:100%;background:#111;color:#fff;font-family:-apple-system,system-ui,sans-serif}
+  body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:16px;box-sizing:border-box;min-height:100vh}
+  .hidden{display:none!important}
+  button{font-size:17px;padding:14px 30px;border:0;border-radius:40px;background:#333;color:#fff}
+  button.primary{background:#1db954;color:#000;font-weight:600}
+  #row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+  #msg{margin:0;opacity:.7;font-size:14px;text-align:center;min-height:1.2em}
+
+  #scanner{position:relative;width:min(92vw,400px);aspect-ratio:1;border-radius:16px;overflow:hidden;background:#000}
+  #video{width:100%;height:100%;object-fit:cover}
+  #frame{position:absolute;inset:18%;border:3px solid #1db954;border-radius:16px;pointer-events:none}
+
+  #stage{position:relative;width:min(92vw,400px);height:352px}
+  iframe{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:12px}
+  /* Hides artwork and title; leaves the bottom play bar tappable. Adjust --bar if needed. */
+  #cover{--bar:90px;position:absolute;left:0;right:0;top:0;bottom:var(--bar);background:#111;
+         border-radius:12px 12px 0 0;display:flex;align-items:center;justify-content:center;
+         font-size:64px;pointer-events:none}
+  #cover.off{display:none}
+  #manual{font-size:13px;opacity:.6}
+  #manual summary{cursor:pointer;text-align:center}
+  #manual input{font-size:16px;padding:10px;border-radius:8px;border:0;width:70vw;max-width:300px;margin-top:8px}
+</style>
+</head>
+<body>
+  <div id="scanner" class="hidden"><video id="video" playsinline muted></video><div id="frame"></div></div>
+  <div id="stage" class="hidden"><div id="cover">🎵</div></div>
+
+  <p id="msg">Scan a card to start</p>
+  <div id="row">
+    <button id="scan" class="primary">Scan card</button>
+    <button id="reveal" class="hidden">Reveal</button>
+  </div>
+  <details id="manual"><summary>Paste a link instead</summary>
+    <input id="paste" placeholder="Spotify track link or ID" autocapitalize="off" autocorrect="off">
+  </details>
+
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+  const $ = id => document.getElementById(id);
+  const parse = s => ((s||'').match(/track[\/:]([A-Za-z0-9]{22})/) || (s||'').match(/^([A-Za-z0-9]{22})$/) || [])[1];
+  let stream = null, scanning = false;
+
+  function play(id) {
+    $('stage').querySelector('iframe')?.remove();
+    const f = document.createElement('iframe');
+    f.src = 'https://open.spotify.com/embed/track/' + id + '?utm_source=generator';
+    f.allow = 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture';
+    f.setAttribute('allowfullscreen', '');
+    $('stage').prepend(f);
+    $('cover').classList.remove('off');
+    $('stage').classList.remove('hidden');
+    $('reveal').classList.remove('hidden');
+    $('reveal').textContent = 'Reveal';
+    $('scan').textContent = 'Scan next card';
+    $('msg').textContent = 'Tap play in the bar at the bottom';
+  }
+
+  function stopCamera() {
+    scanning = false;
+    stream?.getTracks().forEach(t => t.stop());
+    stream = null;
+    $('scanner').classList.add('hidden');
+  }
+
+  async function startScan() {
+    if (scanning) { stopCamera(); return; }
+    $('stage').classList.add('hidden');
+    $('stage').querySelector('iframe')?.remove();   // stop any current playback
+    $('reveal').classList.add('hidden');
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});
+    } catch (e) {
+      $('msg').textContent = 'Camera unavailable (' + e.name + '). Use the paste option below.';
+      return;
+    }
+    const v = $('video');
+    v.srcObject = stream;
+    await v.play();
+    $('scanner').classList.remove('hidden');
+    $('scan').textContent = 'Cancel';
+    $('msg').textContent = 'Point the camera at the QR code';
+    scanning = true;
+    tick();
+  }
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', {willReadFrequently:true});
+  function tick() {
+    if (!scanning) return;
+    const v = $('video');
+    if (v.readyState === v.HAVE_ENOUGH_DATA) {
+      const w = v.videoWidth, h = v.videoHeight, s = Math.min(1, 640 / Math.max(w, h));
+      canvas.width = w * s; canvas.height = h * s;
+      ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(img.data, img.width, img.height, {inversionAttempts:'dontInvert'});
+      if (code) {
+        const id = parse(code.data);
+        if (id) { stopCamera(); play(id); return; }
+        $('msg').textContent = 'Not a Spotify track code. Keep scanning.';
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+
+  $('scan').onclick = () => { if (scanning) { stopCamera(); $('scan').textContent = 'Scan card'; $('msg').textContent = 'Scan a card to start'; } else startScan(); };
+  $('reveal').onclick = () => {
+    const off = $('cover').classList.toggle('off');
+    $('reveal').textContent = off ? 'Hide' : 'Reveal';
+  };
+  $('paste').onchange = e => { const id = parse(e.target.value.trim()); if (id) { stopCamera(); play(id); e.target.value = ''; } else $('msg').textContent = 'Could not find a track ID.'; };
+
+  const t = new URLSearchParams(location.search).get('t');
+  if (t && parse(t)) play(parse(t));
+</script>
+</body>
+</html>
